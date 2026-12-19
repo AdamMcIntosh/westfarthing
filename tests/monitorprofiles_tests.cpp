@@ -30,6 +30,77 @@ class MonitorTests : public QObject {
         }; }
     };
 private slots:
+    void displayBehavior() {
+        QTemporaryDir dir;
+        QFile file(dir.filePath("monitors.lua"));
+        QByteArray original = "-- custom projector rule\n";
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(original); file.close();
+        auto contents = [&] { QFile f(file.fileName()); if(!f.open(QIODevice::ReadOnly)) return QByteArray(); return f.readAll(); };
+        QJsonObject internal{{"name","eDP-1"},{"disabled",false},{"mirrorOf","none"}};
+        QJsonObject lg{{"name","DP-1"},{"description","LG \"Ultra\" 123"},{"mirrorOf","none"},{"disabled",false}};
+        bool fail=false, duplicate=false;
+        int reloads=0;
+        QStringList eval;
+        DisplayBehavior b(file.fileName(), [&](const QStringList &args) -> QByteArray {
+            if (args.first()=="configerrors") return QByteArray("");
+            if (args.first()=="reload") { ++reloads; if (fail) {fail=false;return "error";} return "ok"; }
+            if (args.first()=="eval") {eval<<args.last();return "ok";}
+            QJsonArray a{internal,lg}; if (duplicate) a.append(lg);
+            return QJsonDocument(a).toJson();
+        });
+        b.scan(); QCOMPARE(b.displays.size(),1);
+        b.test(0,0,1,1,1,true); QCOMPARE(b.seconds,20);
+        QVERIFY(eval.last().contains("auto-left")); QCOMPARE(contents(),original);
+        b.finish(false); QCOMPARE(contents(),original); QCOMPARE(reloads,1);
+        b.test(0,0,1,1,1,true); b.seconds=1;
+        QTRY_COMPARE(b.seconds,0); QCOMPARE(contents(),original); QCOMPARE(reloads,2);
+        lg["mirrorOf"]="0"; b.scan(); b.test(0,0,1,1,1,true);
+        QVERIFY(eval.at(eval.size()-2).contains("disabled = true"));
+        QVERIFY(eval.last().contains("disabled = false"));
+        lg["mirrorOf"]="none"; b.finish(false); b.scan();
+        b.test(0,0,1,1,1,true); fail=true; b.finish(true); QCOMPARE(contents(),original);
+        b.scan(); b.test(0,0,1,1,1,true); b.finish(true);
+        auto saved=contents(); QVERIFY(saved.startsWith(original)); QVERIFY(saved.contains("auto-left"));
+        QVERIFY(saved.contains("LG \\\"Ultra\\\" 123")); QVERIFY(saved.contains("local fallback = 1"));
+        if (!QStandardPaths::findExecutable("luac").isEmpty())
+            QCOMPARE(QProcess::execute("luac", {"-p",file.fileName()}),0);
+        if (!QStandardPaths::findExecutable("lua").isEmpty()) {
+            QProcess lua;
+            lua.start("lua", {"-",file.fileName(),dir.path()});
+            lua.write(R"LUA(
+package.loaded["default.hypr.paths"] = {state_home=arg[2]}
+local rules,events,closed = {},{},false
+local name = 'LG "Ultra" 123'
+o = {shell_succeeds=function() return closed end}
+hl = {
+  monitor=function(r) rules[r.output]=r end,
+  get_monitors=function() return {{description=name,name="DP-7",is_mirror=false}} end,
+  get_monitor=function() return true end,
+  on=function(event,fn) events[event]=fn end,
+  timer=function(fn) fn() end
+}
+dofile(arg[1])
+assert(rules[""].mirror=="eDP-1")
+assert(rules["desc:"..name].mirror=="" and rules["desc:"..name].position=="auto-left")
+closed=true
+dofile(arg[1])
+events["config.reloaded"]()
+assert(rules[""].mirror=="" and rules["eDP-1"].disabled)
+)LUA");
+            lua.closeWriteChannel(); QVERIFY(lua.waitForFinished(3000));
+            QVERIFY2(lua.exitCode()==0, lua.readAllStandardError().constData());
+        }
+        lg["name"]="DP-4"; b.scan(); QCOMPARE(b.displays.first().toMap()["position"].toInt(),1);
+        b.test(0,0,0,0,0,false); b.finish(true); QCOMPARE(contents(),saved);
+        b.test(0,0,0,0,0,true); lg["description"]="Other"; b.finish(true); QCOMPARE(contents(),saved);
+        duplicate=true; b.scan(); QVERIFY(b.displays.isEmpty());
+        duplicate=false; internal["disabled"]=true; b.scan(); b.test(0,1,0,0,0,true); QCOMPARE(b.seconds,0);
+        b.test(0,0,0,0,0,true); QCOMPARE(b.seconds,20);
+        QVERIFY(file.open(QIODevice::Append)); file.write("-- unrelated edit"); file.close();
+        b.finish(true); QCOMPARE(contents(),saved+"-- unrelated edit");
+        b.scan(); QVERIFY(b.displays.isEmpty());
+    }
     void parsersAndProfiles() {
         QCOMPARE(MonitorProfiles::parseDetection("Display 1\n I2C bus: /dev/i2c-7\n DRM connector: card0-DP-1\nMonitor: Demo\nInvalid display\nI2C bus: /dev/i2c-8\n").size(),2);
         QVERIFY(MonitorProfiles::parseValue("VCP 10 C 50 100","10")["current"].toInt()==50);
@@ -62,8 +133,12 @@ private slots:
         engine.rootContext()->setContextProperty("theme",&theme); engine.rootContext()->setContextProperty("translator",&translator); engine.rootContext()->setContextProperty("monitorProfiles",&b); engine.load(QUrl("qrc:/MonitorProfiles.qml"));
         QVERIFY(!engine.rootObjects().isEmpty()); auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first()); QVERIFY(QTest::qWaitForWindowExposed(window)); QTRY_VERIFY(!b.busy()); b.setTarget(0,"10",35);
         QTest::keyClick(window,Qt::Key_Return,Qt::ControlModifier); auto *dialog=window->findChild<QObject*>("monitorReviewDialog"); QVERIFY(dialog); QTRY_VERIFY(dialog->property("opened").toBool()); QCOMPARE(f.writes,0);
+        QVERIFY(window->findChild<QObject*>("displayBehaviorDialog"));
         if(qEnvironmentVariableIsSet("CUTTLEFISH_TEST_CAPTURE")) { QTest::qWait(200); QVERIFY(window->grabWindow().save(qEnvironmentVariable("CUTTLEFISH_TEST_CAPTURE"))); }
-        QTest::keyClick(window,Qt::Key_Escape); QTRY_VERIFY(!dialog->property("visible").toBool()); QCOMPARE(f.writes,0); QVERIFY2(warnings.isEmpty(),qPrintable(warnings.join('\n')));
+        QTest::keyClick(window,Qt::Key_Escape); QTRY_VERIFY(!dialog->property("visible").toBool()); QCOMPARE(f.writes,0); auto *behavior=window->findChild<QObject*>("displayBehaviorDialog");
+        QVERIFY(QMetaObject::invokeMethod(behavior,"open")); QTRY_VERIFY(behavior->property("opened").toBool());
+        QTest::keyClick(window,Qt::Key_Escape); QTRY_VERIFY(!behavior->property("visible").toBool());
+        QVERIFY2(warnings.isEmpty(),qPrintable(warnings.join('\n')));
     }
 };
 QTEST_MAIN(MonitorTests)

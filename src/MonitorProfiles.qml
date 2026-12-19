@@ -23,6 +23,7 @@ ApplicationWindow {
     LayoutMirroring.childrenInherit: true
 
     onClosing: function(close) {
+        if (monitorProfiles.behavior.seconds > 0) monitorProfiles.behavior.finish(false)
         if (monitorProfiles.busy)
             close.accepted = false
         else if (monitorProfiles.dirty && !discardClose) {
@@ -30,6 +31,8 @@ ApplicationWindow {
             closeDialog.open()
         }
     }
+
+    DisplayBehaviorDialog { id: behaviorDialog }
 
     property bool discardClose: false
     property string pendingProfile: ""
@@ -108,6 +111,16 @@ ApplicationWindow {
                 shortcutHint: "F1"
                 onClicked: help.opened ? help.close() : help.open()
             }
+        }
+
+        WfButton {
+            objectName: "displayBehaviorButton"
+            Layout.leftMargin: 14
+            Layout.topMargin: 6
+            iconName: "monitor"
+            text: qsTr("Display behavior")
+            enabled: !monitorProfiles.busy
+            onClicked: behaviorDialog.open()
         }
 
         // Linked brightness & stale notice strip.

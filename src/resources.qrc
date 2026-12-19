@@ -28,6 +28,8 @@
         <file alias="WindowLayouts.qml">WindowLayouts.qml</file>
         <file alias="WorkspaceProfiles.qml">WorkspaceProfiles.qml</file>
         <file alias="MonitorProfiles.qml">MonitorProfiles.qml</file>
+        <file>displaybehavior.lua</file>
+        <file>DisplayBehaviorDialog.qml</file>
         <file alias="RegistryPreview.qml">RegistryPreview.qml</file>
         <file alias="ThemeScheduler.qml">ThemeScheduler.qml</file>
         <file alias="HostsEditor.qml">HostsEditor.qml</file>

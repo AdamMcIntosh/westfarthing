@@ -1,5 +1,6 @@
 #pragma once
 #include <QObject>
+#include "displaybehavior.h"
 #include <QVariantList>
 #include <QVariantMap>
 #include <QLocalSocket>
@@ -10,6 +11,7 @@
 
 class MonitorProfiles : public QObject {
     Q_OBJECT
+    Q_PROPERTY(DisplayBehavior* behavior READ behavior CONSTANT)
     Q_PROPERTY(QVariantList monitors READ monitors NOTIFY changed)
     Q_PROPERTY(QVariantList profiles READ profiles NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
@@ -18,6 +20,7 @@ class MonitorProfiles : public QObject {
     Q_PROPERTY(bool dirty READ dirty NOTIFY changed)
     Q_PROPERTY(bool stale READ stale NOTIFY changed)
 public:
+    DisplayBehavior *behavior() { return &m_behavior; }
     struct Reply { bool ok; QString text; };
     using Runner = std::function<Reply(const QStringList &, const std::shared_ptr<std::atomic_bool> &)>;
     struct Snapshot { QVariantList monitors; QString error; };
@@ -49,6 +52,7 @@ public:
 signals:
     void changed();
 private:
+    DisplayBehavior m_behavior;
     void listProfiles();
     QVariantMap profile(const QString &name, bool current = false) const;
     QString m_store, m_drm, m_message, m_review;

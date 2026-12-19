@@ -37,7 +37,7 @@ Arabic (RTL) are included, with live Omarchy theme and language switching.
 | **Swift** | Switches between windows of the same application | Hyprland; [window switching guide](docs/window-switcher.md) |
 | **Hermit Crab** | Designs saved window zones with reviewed placement and restore | Hyprland; [window layout guide](docs/window-layouts.md) |
 | **Squirrel** | Saves app groups, reuses windows and reviews workspace placement | Omarchy + Hyprland; [workspace guide](docs/workspace-profiles.md) |
-| **Cuttlefish** | Supported DDC brightness, contrast, volume and saved monitor profiles | Native, reviewed changes; [monitor guide](docs/monitor-profiles.md) |
+| **Cuttlefish** | Laptop display layouts, lid behavior, DDC brightness, contrast, volume and saved monitor profiles | Native, reviewed changes; [monitor guide](docs/monitor-profiles.md) |
 | **Woodpecker** | Inspects Windows .reg files with a tree, validation, and snapshot export | Native, read-only; [registry guide](docs/registry-preview.md) |
 | **Moth** | Schedules light/dark theme switches with a temporary pause | Omarchy + user systemd timer; [schedule guide](docs/theme-scheduler.md) |
 | **Badger** | Reviews and edits hosts mappings with authenticated saves, backups, and restore | Native; [hosts guide](docs/hosts-editor.md) |

@@ -15,6 +15,43 @@ load kernel modules, or change device permissions. Provider failures appear in
 the window. Omarchy normally supplies ddcutil; install it through your package
 manager if it is missing.
 
+## Display behavior
+
+Choose **Display behavior** to configure a laptop and external displays on
+Omarchy with Hyprland Lua. This works independently of DDC/CI. Cuttlefish
+matches a screen by its full Hyprland description across connector changes.
+Screens without a unique description are skipped.
+
+For a desk monitor, choose **Extend**, its position relative to the laptop,
+and **External only** under **Lid closed**. Set **Unknown displays** to
+**Mirror** to present on projectors. The default preserves your existing
+fallback rule. A saved mirror uses an independent output when Omarchy reloads
+in clamshell mode. **System default** leaves lid handling to Omarchy.
+**Suspend** asks systemd to suspend on lid close while that display is
+connected. It needs a working lid switch and permission to suspend.
+
+**Test layout** applies the selected display's preferred mode at 100% scale
+for 20 seconds. Check that you can reach the launcher, dock and workspaces.
+Choose **Keep layout** to confirm, or **Revert** to reload the saved config.
+Closing the dialog or letting the timer expire also reverts. The test checks
+the selected output in Hyprland and, under Qt Wayland, its visibility to
+applications. To switch away from mirroring, open the lid first so the laptop
+can stay active while the external display reconnects.
+
+With **Remember this display on reconnect** checked, confirmation backs up
+`~/.config/hypr/monitors.lua` beside the original as
+`monitors.lua.bak.cuttlefish.<timestamp>` and appends or updates a marked
+block. Your earlier rules remain in place. The Omarchy monitor panel can
+override mode, scale and position. Lid and unknown-display choices take effect
+only on save. Uncheck **Remember** for a temporary layout until the next
+Hyprland reload. No Westfarthing background process is required.
+
+Keep the generated block intact at the end of the file. If you edit it,
+Cuttlefish stops before overwriting changes. To remove all saved display
+behavior, remove the marked block or restore the appropriate backup, then
+run `hyprctl reload` and `hyprctl configerrors`. The separate DDC profiles
+below are unaffected.
+
 ## Draft, review, apply
 
 1. Refresh, then edit the native numeric values. A maximum of 100 is not assumed.
