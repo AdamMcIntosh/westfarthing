@@ -1,4 +1,5 @@
 #include "desktopsettings.h"
+#include "profilebundle.h"
 #include "desktoppreservation.h"
 #include "launcherconfig.h"
 #include <QCoreApplication>
@@ -56,8 +57,8 @@ QString currentTheme(const DesktopSettings::Paths &p) {
     QString error;
     return QString::fromUtf8(readSmall(p.current + "/theme.name", error)).trimmed();
 }
-QJsonObject readJson(const QString &path, QString &error) {
-    const auto bytes = readSmall(path, error);
+QJsonObject readJson(const QString &path, QString &error, qint64 limit = 1024 * 1024) {
+    const auto bytes = readSmall(path, error, limit);
     QJsonParseError parse;
     const auto doc = QJsonDocument::fromJson(bytes, &parse);
     if (error.isEmpty() && (parse.error != QJsonParseError::NoError || !doc.isObject()))
@@ -1464,15 +1465,21 @@ bool createJson(const QString &path, const QJsonObject &object, QString &error) 
 }
 }
 QString DesktopSettings::validateProfile(const QJsonObject &p) {
-    if (QJsonDocument(p).toJson().size() > 1024 * 1024) return tr("File is too large: %1.").arg(p["name"].toString());
+    if (QJsonDocument(p).toJson().size() > (p["schema"].toInt() == 3 ? ProfileBundle::MaxManifest : 1024 * 1024)) return tr("File is too large: %1.").arg(p["name"].toString());
     const auto schemaVal = p["schema"];
     const int schema = (schemaVal.isDouble() && !schemaVal.isBool()) ? schemaVal.toInt(-1) : -1;
-    if ((schema != 1 && schema != 2) || schemaVal.toDouble() != double(schema)
+    if ((schema != 1 && schema != 2 && schema != 3) || schemaVal.toDouble() != double(schema)
         || !slugValid(p["name"].toString()) || !slugValid(p["theme"].toString()))
         return tr("Unsupported profile format or name.");
     QStringList keys{"schema", "name", "theme", "palette", "settings", "visibility"};
-    if (schema == 2) keys.append("preservation");
+    if (schema >= 2) keys.append("preservation");
+    if (schema == 3) keys.append("assets");
     for (const auto &key : p.keys()) if (!keys.contains(key)) return tr("Unknown profile field: %1.").arg(key);
+    if (schema == 3) {
+        if (!p["assets"].isArray()) return tr("Invalid bundled file manifest.");
+        const auto assetsError = ProfileBundle::validate(p["assets"].toArray());
+        if (!assetsError.isEmpty()) return assetsError;
+    }
     auto error = validatePalette(p["palette"].toObject()); if (!error.isEmpty()) return error;
     error = validateSettings(p["settings"].toObject()); if (!error.isEmpty()) return error;
     if (!p["visibility"].isObject() || p["visibility"].toObject().size() > 10000) return tr("Invalid launcher visibility map.");
@@ -1490,8 +1497,9 @@ QString DesktopSettings::validateProfile(const QJsonObject &p) {
 }
 QJsonObject DesktopSettings::checkProfile(const QUrl &file) {
     if (!file.isLocalFile()) return fail(tr("Choose a local profile file."));
-    QString error; const auto profile = readJson(file.toLocalFile(), error);
+    QString error; const auto profile = readJson(file.toLocalFile(), error, ProfileBundle::MaxManifest);
     if (error.isEmpty()) error = validateProfile(profile);
+    if (error.isEmpty() && profile["schema"].toInt() == 3) ProfileBundle::verify(profile["assets"].toArray(), ProfileBundle::filesPath(file.toLocalFile()), error);
     return error.isEmpty() ? QJsonObject{{"valid", true}, {"profile", profile}} : fail(error);
 }
 void DesktopSettings::discardEdits() {
@@ -1524,8 +1532,29 @@ void DesktopSettings::saveProfile(const QString &name) {
     if (hasPreservation) profile["preservation"] = m_preservation;
     const auto error = validateProfile(profile); if (!error.isEmpty()) { reportError(error); return; }
     const auto path = m_paths.store + "/profiles/" + name + ".json";
-    work([path, profile] { QString error; if (!createJson(path, profile, error)) return fail(error); return QJsonObject(); },
-        [this, name](const auto &r) { if (!r.contains("error")) { if (!m_profiles.contains(name)) { m_profiles.append(name); m_profiles.sort(); } m_message = tr("Profile saved. Saving does not apply desktop changes."); } });
+    const auto paths = m_paths;
+    const auto themeBackgrounds = QFileInfo(palettePath(m_theme)).absolutePath() + "/backgrounds";
+    const bool wallpapers = m_bundleWallpapers, shortcuts = m_bundleShortcuts, wow = m_bundleWow;
+    const auto wowRoot = m_wowFolder.isLocalFile() ? m_wowFolder.toLocalFile() : QString();
+    work([path, profile, paths, themeBackgrounds, wallpapers, shortcuts, wow, wowRoot]() mutable {
+        QString error;
+        QDir().mkpath(paths.store + "/profiles");
+        QLockFile lock(paths.store + "/profiles.lock");
+        if (!lock.tryLock(0)) return fail(tr("Another Bowerbird operation is running."));
+        if (QFileInfo::exists(path) || QFileInfo::exists(ProfileBundle::filesPath(path))) return fail(tr("That name already exists, or the destination is not writable."));
+        QTemporaryDir staging(paths.store + "/profiles/.capture-XXXXXX");
+        if (!staging.isValid()) return fail(tr("Could not create the configuration folder."));
+        QString active;
+        if (profile["theme"].toString() == currentTheme(paths)) active = QFileInfo(paths.current + "/background").canonicalFilePath();
+        const auto assets = ProfileBundle::capture({themeBackgrounds, userApps(paths), paths.config + "/hypr", wowRoot}, active,
+            staging.path() + "/files", wallpapers, shortcuts, wow, error, {paths.config + "/omarchy/backgrounds/" + profile["theme"].toString()});
+        if (!error.isEmpty()) return fail(error);
+        if (!assets.isEmpty()) { profile["schema"] = 3; profile["assets"] = assets; }
+        error = validateProfile(profile); if (!error.isEmpty()) return fail(error);
+        if (!assets.isEmpty() && !QDir().rename(staging.path() + "/files", ProfileBundle::filesPath(path))) return fail(tr("Could not save bundled files."));
+        if (!createJson(path, profile, error)) { QDir(ProfileBundle::filesPath(path)).removeRecursively(); return fail(error); }
+        return QJsonObject();
+    }, [this, name](const auto &r) { if (!r.contains("error")) { if (!m_profiles.contains(name)) { m_profiles.append(name); m_profiles.sort(); } m_message = tr("Profile saved. Saving does not apply desktop changes."); } });
 }
 void DesktopSettings::loadProfile(const QString &name) {
     if (busy()) return;
@@ -1557,9 +1586,10 @@ void DesktopSettings::loadProfile(const QString &name) {
         result["apps"] = QJsonObject::fromVariantMap(appCatalog(pPaths, cat, runner));
         const auto fonts = runner("omarchy", {"font", "list"}); result["fonts"] = QString::fromUtf8(fonts.output);
         return result;
-    }, [this](const auto &r) {
+    }, [this, name](const auto &r) {
         if (r.contains("error")) return;
         const auto profile = r["profile"].toObject();
+        m_loadedProfileName = name; m_loadedProfileTheme = profile["theme"].toString();
         m_palette = m_savedPalette = profile["palette"].toObject(); m_theme = profile["theme"].toString();
         if (!m_themes.contains(m_theme)) { m_themes.append(m_theme); m_themes.sort(); }
         m_baseline = r["before"].toObject(); m_settings = profile["settings"].toObject();
@@ -1579,7 +1609,7 @@ void DesktopSettings::loadProfile(const QString &name) {
 void DesktopSettings::removeProfile(const QString &name) {
     if (busy() || !slugValid(name)) return;
     const auto path = m_paths.store + "/profiles/" + name + ".json";
-    work([path] { return QFile::remove(path) ? QJsonObject() : fail(tr("Could not remove the profile.")); },
+    work([path] { if (!QFile::remove(path)) return fail(tr("Could not remove the profile.")); QDir(ProfileBundle::filesPath(path)).removeRecursively(); return QJsonObject(); },
         [this, name](const auto &r) { if (!r.contains("error")) { m_profiles.removeAll(name); m_message = tr("Profile removed. Desktop settings were not changed."); } });
 }
 void DesktopSettings::importProfile(const QUrl &file) {
@@ -1590,7 +1620,9 @@ void DesktopSettings::importProfile(const QUrl &file) {
         auto profile = result["profile"].toObject(); auto name = profile["name"].toString();
         if (QFileInfo::exists(folder + "/" + name + ".json")) name = name.left(40) + "-import-" + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
         profile["name"] = name; QString error;
-        if (!createJson(folder + "/" + name + ".json", profile, error)) return fail(error);
+        const auto destination = folder + "/" + name + ".json";
+        if (profile["schema"].toInt() == 3 && !ProfileBundle::copy(profile["assets"].toArray(), ProfileBundle::filesPath(file.toLocalFile()), ProfileBundle::filesPath(destination), error)) return fail(error);
+        if (!createJson(destination, profile, error)) { if (profile["schema"].toInt() == 3) QDir(ProfileBundle::filesPath(destination)).removeRecursively(); return fail(error); }
         return QJsonObject{{"name", name}};
     }, [this](const auto &r) { if (!r.contains("error")) { m_profiles.append(r["name"].toString()); m_profiles.sort(); m_message = tr("Profile imported. Load it to review its settings."); } });
 }
@@ -1600,8 +1632,13 @@ void DesktopSettings::exportProfile(const QString &name, const QUrl &folder) {
     const auto source = m_paths.store + "/profiles/" + name + ".json";
     work([source, folder, name] {
         const auto result = checkProfile(QUrl::fromLocalFile(source)); if (result.contains("error")) return result;
-        const auto destination = folder.toLocalFile() + "/" + name + "-" + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8) + ".json";
-        QString error; if (!createJson(destination, result["profile"].toObject(), error)) return fail(error);
+        const auto base = folder.toLocalFile() + "/" + name + "-" + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
+        const auto profile = result["profile"].toObject();
+        const bool bundled = profile["schema"].toInt() == 3;
+        const auto destination = bundled ? base + "/profile.json" : base + ".json";
+        QString error;
+        if (bundled && !ProfileBundle::copy(profile["assets"].toArray(), ProfileBundle::filesPath(source), ProfileBundle::filesPath(destination), error)) { QDir(base).removeRecursively(); return fail(error); }
+        if (!createJson(destination, profile, error)) { if (bundled) QDir(base).removeRecursively(); return fail(error); }
         return QJsonObject{{"path", destination}};
     }, [this](const auto &r) { if (!r.contains("error")) m_message = tr("Profile exported to %1.").arg(r["path"].toString()); });
 }
@@ -1612,7 +1649,61 @@ void DesktopSettings::duplicateProfile(const QString &source, const QString &nam
     work([folder, source, name] {
         const auto result = checkProfile(QUrl::fromLocalFile(folder + "/" + source + ".json")); if (result.contains("error")) return result;
         auto profile = result["profile"].toObject(); profile["name"] = name; QString error;
-        if (!createJson(folder + "/" + name + ".json", profile, error)) return fail(error);
+        const auto destination = folder + "/" + name + ".json";
+        if (profile["schema"].toInt() == 3 && !ProfileBundle::copy(profile["assets"].toArray(), ProfileBundle::filesPath(folder + "/" + source + ".json"), ProfileBundle::filesPath(destination), error)) return fail(error);
+        if (!createJson(destination, profile, error)) { if (profile["schema"].toInt() == 3) QDir(ProfileBundle::filesPath(destination)).removeRecursively(); return fail(error); }
         return QJsonObject();
     }, [this, name](const auto &r) { if (!r.contains("error")) { m_profiles.append(name); m_profiles.sort(); m_message = tr("Profile duplicated."); } });
+}
+
+void DesktopSettings::setWowFolder(const QUrl &folder) {
+    if (busy()) return;
+    if (!folder.isEmpty() && (!folder.isLocalFile() || !QFileInfo(folder.toLocalFile()).isDir())) { reportError(tr("Choose a local WoW version folder.")); return; }
+    m_wowFolder = folder; clearFileReview(); emit changed();
+}
+bool DesktopSettings::canUndoFiles() const { return ProfileBundle::canUndo(m_paths.store); }
+void DesktopSettings::clearFileReview() { m_filePlan = {}; m_fileReview.clear(); emit changed(); }
+void DesktopSettings::previewProfileFiles(const QString &name) {
+    if (busy() || !slugValid(name)) return;
+    clearFileReview();
+    const auto paths = m_paths; const auto wow = m_wowFolder.toLocalFile();
+    const auto file = paths.store + "/profiles/" + name + ".json";
+    const auto loadedTheme = m_loadedProfileName == name ? m_loadedProfileTheme : QString();
+    work([paths, wow, file, loadedTheme] {
+        const auto result = checkProfile(QUrl::fromLocalFile(file)); if (result.contains("error")) return result;
+        const auto profile = result["profile"].toObject();
+        QString error;
+        const auto wallpaperTheme = loadedTheme.isEmpty() ? profile["theme"].toString() : loadedTheme;
+        bool hasWallpaper = false;
+        for (const auto &v : profile["assets"].toArray()) if (v.toObject()["kind"].toString() == "wallpaper") hasWallpaper = true;
+        if (hasWallpaper && !QFileInfo::exists(themeFile(paths, wallpaperTheme))) return fail(tr("Load this profile before restoring its wallpaper files."));
+        const auto wallpaperRoot = paths.config + "/omarchy/backgrounds/" + wallpaperTheme;
+        const auto plan = ProfileBundle::preview(profile["assets"].toArray(), ProfileBundle::filesPath(file),
+            {wallpaperRoot, userApps(paths), paths.config + "/hypr", wow}, error);
+        if (!error.isEmpty()) return fail(error);
+        if (plan["files"].toArray().isEmpty()) return fail(tr("No bundled files need restoring."));
+        QStringList review{tr("Close WoW before restoring. Shortcuts and addons may contain executable code. Restore only profiles you trust."),
+            tr("Existing files are backed up. Extra destination files are kept. Wallpaper files are restored to the saved theme's background folder; select that theme to display them.")};
+        for (const auto &v : plan["files"].toArray()) {
+            const auto a = v.toObject(); review.append((a["before"].toString().isEmpty() ? tr("Create: %1") : tr("Replace: %1")).arg(a["destination"].toString()));
+        }
+        return QJsonObject{{"plan",plan},{"review",QJsonArray::fromStringList(review)}};
+    }, [this](const QJsonObject &r) {
+        if (r.contains("error")) return;
+        m_filePlan = r["plan"].toObject();
+        for (const auto &v : r["review"].toArray()) m_fileReview.append(v.toString());
+    });
+}
+void DesktopSettings::restoreProfileFiles(bool trusted) {
+    if (busy() || m_filePlan.isEmpty()) return;
+    if (!trusted) { reportError(tr("Confirm that you trust the bundled shortcuts and addons.")); return; }
+    const auto plan = m_filePlan; const auto store = m_paths.store; clearFileReview();
+    work([plan, store] { QString error; if (!ProfileBundle::apply(plan, store, error)) return fail(error); return QJsonObject(); },
+        [this](const QJsonObject &r) { if (!r.contains("error")) m_message = tr("Bundled files restored. Restart WoW, reload Hyprland shortcuts, or select the saved theme when ready. Undo files is available."); });
+}
+void DesktopSettings::undoProfileFiles() {
+    if (busy()) return;
+    const auto store = m_paths.store; clearFileReview();
+    work([store] { QString error; if (!ProfileBundle::undo(store, error)) return fail(error); return QJsonObject(); },
+        [this](const QJsonObject &r) { if (!r.contains("error")) m_message = tr("Previous bundled files restored. Restart affected applications when ready."); });
 }

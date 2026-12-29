@@ -172,17 +172,80 @@ never overwritten. **Duplicate…** copies a saved profile under a new name.
 **Load profile** prepares a draft against current desktop state; review is still
 required. Delete removes only the saved profile, not its theme or settings.
 
-**Import…** uses the desktop file picker, validates schema and values, and saves
-without applying. A name collision gets a new import suffix. **Export…** chooses
-a destination folder and writes a uniquely named JSON file without replacing an
-existing file. Profiles are limited to 1 MiB and reject unknown fields, commands,
-invalid paths/identifiers, and protected launcher entries.
+### Portable files (schema 3)
 
-Profiles do not bundle apps, wallpaper files, or custom shortcut commands. They
-require the selected fonts/apps and referenced launchers to exist on the target
-machine. If the original theme is missing or its palette changed, loading creates
-a fresh user theme from the saved palette; it does not overwrite the original.
-That reconstructed theme has no bundled wallpaper or application overrides.
+On **Profiles**, select what **Save profile…** should include:
+
+- **Wallpaper files** (on by default): the selected theme's supported backgrounds,
+  user backgrounds in `~/.config/omarchy/backgrounds/<theme>/`, and the active
+  background when saving the current theme. PNG, JPEG, WebP, BMP, AVIF, GIF, MP4,
+  and WebM files are supported. The active background is dereferenced once and
+  copied as file data; ordinary symlinked bundle sources are rejected.
+- **Launcher and keyboard shortcuts** (on by default): user `.desktop` files from
+  the applications directory (including Bowerbird custom entries and visibility
+  overrides, excluding Westfarthing's own tool launchers), and
+  `~/.config/hypr/bindings.lua` / `bindings.conf` when present. External scripts,
+  icons, executables, and files sourced by those bindings are not bundled.
+- **WoW settings and addons**: choose the actual game-version folder, such as
+  `_retail_` or `_classic_`, and enable the checkbox. Both `WTF` and `Interface`
+  trees are copied, including account/character settings, saved addon variables,
+  macros, keybindings, and addon files. Choose a version per profile; this does
+  not copy the game, launcher, Wine prefix, Cache, or Screenshots. The chosen WoW
+  path is session-local and is never embedded as a restore destination in an
+  exported profile. Close WoW before saving or restoring.
+
+Profiles with files use schema 3. Schemas 1 and 2 remain supported; a profile with
+no captured files keeps the older settings-only format. Schema-3 metadata is
+limited to 8 MiB, 20,000 files, 256 MiB per file, and 2 GiB total payload. Exceeding
+limits, unreadable files, symlinks, special files, or files changing during a read
+fail the save instead of silently producing an incomplete bundle. File work runs
+on a background thread. SHA-256 and byte counts detect damaged payloads; they do
+not establish that imported shortcuts or addons are trustworthy.
+
+**Import…** validates the JSON and every payload file and copies them into the
+local profile store without applying anything. A name collision gets a new import
+suffix. **Export…** creates a new folder containing `profile.json` and
+`profile.files/` for bundled profiles; move or share that **whole folder**. Pick
+its `profile.json` when importing. Legacy profiles export as a single JSON file.
+Local payloads live beside `<name>.json` in `<name>.files/`. Duplicate copies the
+payload; deleting a profile removes its own payload without removing live files
+or restore backups. Payload files and profile metadata are owner-readable only.
+Exported WoW bundles can contain account names and private addon data.
+
+### Restoring bundled files
+
+**Load profile** still stages desktop settings for the existing review/apply
+workflow. **Restore bundled files…** is a separate reviewed operation for the
+selected profile. Choose the destination WoW version folder first when a bundle
+contains WoW data. The preview lists every file that would be created or replaced.
+Confirm that the shortcuts/addons are trusted and WoW is closed before proceeding.
+Hyprland may automatically reload changed binding files, which can execute their
+contents. Launchers and addons can execute commands when used.
+
+Existing destination files are backed up before any replacement. Files not listed
+in the bundle are retained; restoration is a merge, not a clean reinstall or
+removal of newer addons. Each file is replaced atomically, but the entire desktop
+is not one atomic transaction. Source corruption, target symlinks, or unexpected
+changes since preview block the operation. A partial failure retains a recovery
+journal and blocks further file restores until undone.
+
+**Undo file restore…** restores the previous contents and removes files created
+by the last file restore. Unexpected edits after restoration block undo rather
+than being overwritten. Older backup folders and their journals remain under
+`bowerbird/file-backups/` for manual recovery. This file undo is separate from
+**Restore previous…**, which handles desktop settings.
+
+Wallpapers are restored to `~/.config/omarchy/backgrounds/<saved-theme>/`.
+Select that theme/background afterward; the app does not silently switch it.
+If **Load profile** created a fallback theme, restoring that profile's files in
+the same session targets the fallback theme instead. Load the profile first when
+the original theme no longer exists. Restart WoW after restoring;
+reload Hyprland bindings if the compositor has not already done so.
+
+Profiles still require referenced fonts, applications, and external shortcut
+programs on the destination machine. If the original theme is missing or its
+palette changed, loading creates a fresh user theme from the saved palette and
+does not overwrite the original.
 
 Check an exported profile without opening a GUI:
 

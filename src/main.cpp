@@ -867,7 +867,7 @@ int main(int argc, char *argv[]) {
         } else if (!settingsWindow->isVisible()) {
             settingsWindow->setProperty("allowClose", false);
         }
-        if (settingsWindow) { settingsWindow->show(); settingsWindow->raise(); settingsWindow->requestActivate(); }
+        if (settingsWindow) { if (app.arguments().contains("--settings-profiles")) settingsWindow->setProperty("tabIndex", 4); settingsWindow->show(); settingsWindow->raise(); settingsWindow->requestActivate(); }
     };
     QPointer<QQuickWindow> environmentWindow;
     auto showEnvironment = [&] {

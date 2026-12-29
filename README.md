@@ -42,7 +42,7 @@ Arabic (RTL) are included, with live Omarchy theme and language switching.
 | **Moth** | Schedules light/dark theme switches with a temporary pause | Omarchy + user systemd timer; [schedule guide](docs/theme-scheduler.md) |
 | **Badger** | Reviews and edits hosts mappings with authenticated saves, backups, and restore | Native; [hosts guide](docs/hosts-editor.md) |
 | **Gecko** | Launches apps or terminals with saved environment-variable profiles | Native; [profile guide](docs/environment-profiles.md) |
-| **Bowerbird** | Desktop themes, settings, default apps, launcher visibility, saved profiles, and post-update desktop choice preservation | Omarchy + native editor; [settings guide](docs/desktop-settings.md) |
+| **Bowerbird** | Desktop themes, settings, default apps, launcher visibility, portable profiles with wallpapers, shortcuts and WoW settings/addons, and post-update desktop choice preservation | Omarchy + native editor; [settings guide](docs/desktop-settings.md) |
 | **Fox** | Suggests installed commands and packages for missing terminal commands | Optional Bash hook + pacman; [setup and usage](docs/command-helper.md) |
 | **Owl** | Keeps the desktop awake for 30 minutes, 1 hour, 2 hours, or indefinitely | Westfarthing idle inhibitor + `westfarthing.bar`; [keep-awake guide](docs/keep-awake.md) |
 | **Lynx** | Quick file previews, selection navigation, and Strata or Folio browsing | Sushi + Strata / Folio; [preview guide](docs/quick-preview.md) |

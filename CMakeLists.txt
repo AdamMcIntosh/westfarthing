@@ -191,3 +191,7 @@ target_link_libraries(barplugin_tests PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::D
 target_compile_options(barplugin_tests PRIVATE -Wall -Wextra)
 add_test(NAME barplugin_tests COMMAND ${DBUS_RUN_SESSION} -- $<TARGET_FILE:barplugin_tests>)
 set_tests_properties(barplugin_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+add_executable(profilebundle_tests tests/profilebundle_tests.cpp)
+target_link_libraries(profilebundle_tests PRIVATE westfarthing_core Qt6::Test)
+add_test(NAME profilebundle_tests COMMAND profilebundle_tests)

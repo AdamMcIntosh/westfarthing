@@ -90,11 +90,79 @@ function toolsForCategory(catId) {
   return Array.isArray(list) ? list : TOOLS.clipboard
 }
 
-if (typeof module !== "undefined") {
-  module.exports = {
-    plain: plain,
-    remainingMinutes: remainingMinutes,
-    categories: categories,
-    toolsForCategory: toolsForCategory
+// Only known IDs and bounded values enter the UI. Settings never supply argv.
+function allTools() {
+  var result = []
+  CATEGORIES.forEach(function(category) { result = result.concat(TOOLS[category.id]) })
+  return result
+}
+
+// QML's QVariantList is an array-like sequence, not always a JS Array.
+function listValue(value) {
+  if (!value || typeof value !== "object" || typeof value.length !== "number" || !isFinite(value.length) || value.length < 0 || Math.floor(value.length) !== value.length) return []
+  var result = []
+  for (var i = 0; i < Math.min(value.length, 100); i++) result.push(value[i])
+  return result
+}
+
+function knownIds(value) {
+  value = listValue(value)
+  var valid = allTools().map(function(tool) { return tool.id })
+  return value.slice(0, 100).filter(function(id, index, array) {
+    return typeof id === "string" && valid.indexOf(id) >= 0 && array.indexOf(id) === index
+  })
+}
+
+function preferences(value) {
+  var v = value && typeof value === "object" && !Array.isArray(value) ? value : {}
+  var hidden = knownIds(v.hidden)
+  var category = CATEGORIES.some(function(c) { return c.id === v.defaultCategory }) ? v.defaultCategory : "clipboard"
+  var actions = ["toggle", "popup", "settings", "none"]
+  var presets = listValue(v.presets)
+  if (presets.length !== 3) presets = [30, 60, 120]
+  presets = presets.map(function(n, i) {
+    return typeof n === "number" && isFinite(n) && Math.floor(n) === n && n >= 1 && n <= 1440 ? n : [30, 60, 120][i]
+  })
+  return { favorites: knownIds(v.favorites).filter(function(id) { return hidden.indexOf(id) < 0 }),
+    hidden: hidden, defaultCategory: category,
+    rightClick: actions.indexOf(v.rightClick) >= 0 ? v.rightClick : "toggle", presets: presets }
+}
+
+function favoriteTools(prefs) {
+  var tools = allTools()
+  return prefs.favorites.map(function(id) { return tools.filter(function(t) { return t.id === id })[0] }).filter(Boolean)
+}
+
+function visibleTools(category, prefs) {
+  return toolsForCategory(category).filter(function(tool) { return prefs.hidden.indexOf(tool.id) < 0 })
+}
+
+function toggleFavorite(prefs, id) {
+  var next = preferences(prefs), index = next.favorites.indexOf(id)
+  if (index >= 0) next.favorites.splice(index, 1)
+  else next.favorites.push(id)
+  return preferences(next)
+}
+
+function toggleHidden(prefs, id) {
+  var next = preferences(prefs), index = next.hidden.indexOf(id)
+  if (index >= 0) next.hidden.splice(index, 1)
+  else next.hidden.push(id)
+  return preferences(next)
+}
+
+function moveFavorite(prefs, id, delta) {
+  var next = preferences(prefs), index = next.favorites.indexOf(id), target = index + delta
+  if ((delta === -1 || delta === 1) && index >= 0 && target >= 0 && target < next.favorites.length) {
+    next.favorites.splice(index, 1)
+    next.favorites.splice(target, 0, id)
   }
+  return next
+}
+
+if (typeof module !== "undefined") {
+  module.exports = { plain: plain, remainingMinutes: remainingMinutes, categories: categories,
+    toolsForCategory: toolsForCategory, allTools: allTools, preferences: preferences,
+    favoriteTools: favoriteTools, visibleTools: visibleTools, toggleFavorite: toggleFavorite,
+    toggleHidden: toggleHidden, moveFavorite: moveFavorite }
 }

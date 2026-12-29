@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
@@ -10,6 +11,40 @@ BarWidget {
   moduleName: "westfarthing.bar"
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
+
+  property bool settingsOpen: false
+  onSettingsOpenChanged: scroll.contentY = 0
+  readonly property var preferences: BarModel.preferences(root.settings && root.settings.preferences)
+  readonly property bool canSaveSettings: !!(root.bar && root.bar.shell && typeof root.bar.shell.updateEntryInline === "function")
+  property string settingsError: ""
+
+  function savePreferences(value) {
+    if (!root.canSaveSettings) { root.settingsError = translations.t("settings.unavailable"); return }
+    var merged = Object.assign({}, root.settings, { preferences: BarModel.preferences(value) })
+    try {
+      root.bar.shell.updateEntryInline(root.moduleName, merged)
+      root.settings = merged
+      root.settingsError = ""
+    } catch (error) { root.settingsError = translations.t("settings.failed") }
+  }
+
+  function setPreference(key, value) {
+    var next = Object.assign({}, root.preferences)
+    next[key] = value
+    root.savePreferences(next)
+  }
+
+  function rightClick() {
+    if (root.preferences.rightClick === "toggle") {
+      if (root.owlActive || root.owlStarting) root.stopOwl()
+      else root.startOwl(0)
+    } else if (root.preferences.rightClick === "popup") {
+      root.popupOpen = !root.popupOpen
+    } else if (root.preferences.rightClick === "settings") {
+      root.settingsOpen = true
+      root.popupOpen = true
+    }
+  }
 
   property bool popupOpen: false
   property bool owlRequested: false
@@ -36,26 +71,26 @@ BarWidget {
   }
   readonly property string statusLine: {
     if (root.owlStarting)
-      return strings.t("owl.starting")
+      return translations.t("owl.starting")
     if (root.owlActive) {
       if (root.owlEndsAtMs > 0) {
         const endStr = new Date(root.owlEndsAtMs).toLocaleTimeString(
           Qt.locale(Commons.I18n.formatLocale), Locale.ShortFormat)
-        return strings.t("owl.activeUntil").arg(endStr)
+        return translations.t("owl.activeUntil").arg(endStr)
       }
-      return strings.t("owl.activeIndefinite")
+      return translations.t("owl.activeIndefinite")
     }
-    return strings.t("owl.off")
+    return translations.t("owl.off")
   }
   readonly property string barTooltip: {
-    var base = strings.t("title") + " — " + root.statusLine
+    var base = translations.t("title") + " — " + root.statusLine
     if (root.owlError !== "")
       base += " (" + root.owlError + ")"
     return BarModel.plain(base)
   }
 
   Commons.Translations {
-    id: strings
+    id: translations
     directory: Qt.resolvedUrl("i18n")
   }
 
@@ -76,8 +111,10 @@ BarWidget {
   }
 
   onPopupOpenChanged: {
-    if (root.popupOpen && !suiteProbe.running)
-      suiteProbe.running = true
+    if (root.popupOpen) {
+      root.selectedCategory = root.preferences.defaultCategory
+      if (!suiteProbe.running) suiteProbe.running = true
+    } else root.settingsOpen = false
   }
 
   function close() {
@@ -159,7 +196,7 @@ BarWidget {
       root.owlActive = false
       root.owlEndsAtMs = 0
       root.owlRemainingMinutes = 0
-      root.owlError = strings.t("owl.restarted")
+      root.owlError = translations.t("owl.restarted")
     } else if (data.status === "error") {
       const detail = BarModel.plain(data.message || "")
       root.stoppingIntentionally = true
@@ -168,7 +205,7 @@ BarWidget {
       root.owlActive = false
       root.owlEndsAtMs = 0
       root.owlRemainingMinutes = 0
-      root.owlError = strings.t("owl.error").arg(detail !== "" ? detail : "D-Bus")
+      root.owlError = translations.t("owl.error").arg(detail !== "" ? detail : "D-Bus")
     }
   }
 
@@ -206,7 +243,7 @@ BarWidget {
       root.owlEndsAtMs = 0
       root.owlRemainingMinutes = 0
       if (!intentional && exitCode !== 0 && root.owlError === "")
-        root.owlError = strings.t("owl.restarted")
+        root.owlError = translations.t("owl.restarted")
     }
   }
 
@@ -243,8 +280,7 @@ BarWidget {
     tooltipText: root.barTooltip
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.RightButton) {
-        if (root.owlActive || root.owlStarting) root.stopOwl()
-        else root.startOwl(0)
+        root.rightClick()
       } else if (mouseButton === Qt.LeftButton) {
         root.popupOpen = !root.popupOpen
       }
@@ -253,234 +289,329 @@ BarWidget {
 
   PopupCard {
     id: popup
+    objectName: "pluginPopup"
     anchorItem: root
     bar: root.bar
     owner: root
     open: root.popupOpen
     contentWidth: popup.fittedContentWidth(Style.space(356))
-    contentHeight: popup.fittedContentHeight(cardColumn.implicitHeight)
+    contentHeight: popup.fittedContentHeight(cardColumn.implicitHeight, Style.space(720))
 
-    Column {
-      id: cardColumn
+    Flickable {
+      id: scroll
+      objectName: "popupContent"
+      Keys.onEscapePressed: root.close()
       width: parent.width
-      spacing: Style.space(10)
+      height: parent.height
+      contentHeight: cardColumn.implicitHeight
+      clip: true
+      boundsBehavior: Flickable.StopAtBounds
+      Controls.ScrollBar.vertical: Controls.ScrollBar { }
 
-      // Header row: Westfarthing title + Magpie command palette button
-      Item {
+      Column {
+        id: cardColumn
         width: parent.width
-        height: Math.max(headerTitle.implicitHeight, paletteBtn.implicitHeight)
+        spacing: Style.space(10)
 
-        Row {
-          anchors.left: parent.left
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: Style.space(6)
+        // Header row: Westfarthing title + Magpie command palette button
+        Item {
+          width: parent.width
+          height: Math.max(headerTitle.implicitHeight, paletteBtn.implicitHeight)
 
-          Text {
-            textFormat: Text.PlainText
-            text: root.owlGlyph
-            color: root.owlActive ? Commons.Color.accent : Commons.Color.popups.text
-            font.family: Style.font.family
-            font.pixelSize: Style.font.subtitle
+          Row {
+            anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
+            spacing: Style.space(6)
+
+            Text {
+              textFormat: Text.PlainText
+              text: root.owlGlyph
+              color: root.owlActive ? Commons.Color.accent : Commons.Color.popups.text
+              font.family: Style.font.family
+              font.pixelSize: Style.font.subtitle
+              anchors.verticalCenter: parent.verticalCenter
+            }
+
+            Text {
+              id: headerTitle
+              textFormat: Text.PlainText
+              text: translations.t("title")
+              color: Commons.Color.popups.text
+              font.family: Style.font.family
+              font.pixelSize: Style.font.subtitle
+              font.bold: true
+              anchors.verticalCenter: parent.verticalCenter
+            }
           }
 
-          Text {
-            id: headerTitle
-            textFormat: Text.PlainText
-            text: strings.t("title")
-            color: Commons.Color.popups.text
-            font.family: Style.font.family
-            font.pixelSize: Style.font.subtitle
-            font.bold: true
+          Button {
+            id: paletteBtn
+            visible: !root.settingsOpen && root.suiteInstalled
+            anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
+            bordered: true
+            iconText: root.searchGlyph
+            text: BarModel.plain(translations.t("action.palette"))
+            tooltipText: BarModel.plain(translations.t("tool.command-palette"))
+            onClicked: root.launchTool({ argv: ["westfarthing", "--palette"] })
           }
         }
 
         Button {
-          id: paletteBtn
-          visible: root.suiteInstalled
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
+          objectName: "settingsToggle"
+          width: parent.width
+          focusable: true
           bordered: true
-          iconText: root.searchGlyph
-          text: BarModel.plain(strings.t("action.palette"))
-          tooltipText: BarModel.plain(strings.t("tool.command-palette"))
-          onClicked: root.launchTool({ argv: ["westfarthing", "--palette"] })
+          text: BarModel.plain(translations.t(root.settingsOpen ? "settings.done" : "settings.title"))
+          onClicked: root.settingsOpen = !root.settingsOpen
         }
-      }
 
-      // Owl — Keep Awake control card
-      Rectangle {
-        width: parent.width
-        height: owlCol.implicitHeight + Style.space(16)
-        radius: Style.cornerRadius
-        color: Util.alpha(Commons.Color.popups.text, 0.05)
-        border.width: 1
-        border.color: root.owlActive
-          ? Util.alpha(Commons.Color.accent, 0.45)
-          : Util.alpha(Commons.Color.popups.text, 0.1)
+        Text {
+          visible: !root.settingsOpen && root.settingsError !== ""
+          width: parent.width
+          textFormat: Text.PlainText
+          text: root.settingsError
+          color: Commons.Color.urgent
+          font.family: Style.font.family
+          font.pixelSize: Style.font.body
+          wrapMode: Text.WordWrap
+        }
 
-        Column {
-          id: owlCol
-          x: Style.space(10)
-          y: Style.space(8)
-          width: parent.width - Style.space(20)
-          spacing: Style.space(8)
+        PluginSettings {
+          visible: root.settingsOpen
+          width: parent.width
+          preferences: root.preferences
+          strings: translations
+          writable: root.canSaveSettings
+          errorText: root.settingsError
+          onSave: function(value) { root.savePreferences(value) }
+        }
 
-          Row {
-            width: parent.width
-            spacing: Style.space(6)
+        Button {
+          objectName: "bowerbirdProfiles"
+          visible: !root.settingsOpen && root.suiteInstalled
+          width: parent.width
+          focusable: true
+          bordered: true
+          text: BarModel.plain(translations.t("action.profiles"))
+          tooltipText: BarModel.plain(translations.t("profiles.hint"))
+          onClicked: root.launchTool({ argv: ["westfarthing", "--settings", "--settings-profiles"] })
+        }
 
-            Rectangle {
-              width: Style.space(8)
-              height: Style.space(8)
-              radius: width / 2
-              anchors.verticalCenter: parent.verticalCenter
-              color: root.owlError !== ""
-                ? Commons.Color.urgent
-                : (root.owlActive ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.35))
-            }
+        // Owl — Keep Awake control card
+        Rectangle {
+          visible: !root.settingsOpen
+          width: parent.width
+          height: owlCol.implicitHeight + Style.space(16)
+          radius: Style.cornerRadius
+          color: Util.alpha(Commons.Color.popups.text, 0.05)
+          border.width: 1
+          border.color: root.owlActive
+            ? Util.alpha(Commons.Color.accent, 0.45)
+            : Util.alpha(Commons.Color.popups.text, 0.1)
 
-            Text {
-              width: parent.width - Style.space(14)
-              textFormat: Text.PlainText
-              text: root.statusLine
-              color: Commons.Color.popups.text
-              font.family: Style.font.family
-              font.pixelSize: Style.font.body
-              elide: Text.ElideRight
-            }
-          }
+          Column {
+            id: owlCol
+            x: Style.space(10)
+            y: Style.space(8)
+            width: parent.width - Style.space(20)
+            spacing: Style.space(8)
 
-          Text {
-            visible: root.owlError !== ""
-            width: parent.width
-            textFormat: Text.PlainText
-            text: root.owlError
-            color: Commons.Color.urgent
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption || Math.max(11, Style.font.body - 2)
-            wrapMode: Text.WordWrap
-          }
+            Row {
+              width: parent.width
+              spacing: Style.space(6)
 
-          Row {
-            spacing: Style.space(6)
+              Rectangle {
+                width: Style.space(8)
+                height: Style.space(8)
+                radius: width / 2
+                anchors.verticalCenter: parent.verticalCenter
+                color: root.owlError !== ""
+                  ? Commons.Color.urgent
+                  : (root.owlActive ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.35))
+              }
 
-            Repeater {
-              model: [
-                { secs: 1800, key: "owl.30m" },
-                { secs: 3600, key: "owl.1h" },
-                { secs: 7200, key: "owl.2h" },
-                { secs: 0, key: "owl.indefinite" }
-              ]
-
-              delegate: Button {
-                required property var modelData
-                bordered: true
-                selected: (root.owlActive || root.owlStarting) && root.owlDurationSeconds === modelData.secs
-                text: BarModel.plain(strings.t(modelData.key))
-                onClicked: root.startOwl(modelData.secs)
+              Text {
+                width: parent.width - Style.space(14)
+                textFormat: Text.PlainText
+                text: root.statusLine
+                color: Commons.Color.popups.text
+                font.family: Style.font.family
+                font.pixelSize: Style.font.body
+                elide: Text.ElideRight
               }
             }
 
-            Button {
-              visible: root.owlActive || root.owlStarting
-              bordered: true
-              text: BarModel.plain(strings.t("owl.stop"))
-              onClicked: root.stopOwl()
+            Text {
+              visible: root.owlError !== ""
+              width: parent.width
+              textFormat: Text.PlainText
+              text: root.owlError
+              color: Commons.Color.urgent
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption || Math.max(11, Style.font.body - 2)
+              wrapMode: Text.WordWrap
+            }
+
+            Flow {
+              width: parent.width
+              spacing: Style.space(6)
+
+              Repeater {
+                model: root.preferences.presets.concat([0])
+
+                delegate: Button {
+                  required property var modelData
+                  bordered: true
+                  selected: (root.owlActive || root.owlStarting) && root.owlDurationSeconds === modelData * 60
+                  text: BarModel.plain(modelData === 0 ? translations.t("owl.indefinite") : translations.t("owl.minutes").arg(Commons.I18n.formatNumber(modelData)))
+                  focusable: true
+                  onClicked: root.startOwl(modelData * 60)
+                }
+              }
+
+              Button {
+                visible: root.owlActive || root.owlStarting
+                bordered: true
+                text: BarModel.plain(translations.t("owl.stop"))
+                onClicked: root.stopOwl()
+              }
             }
           }
         }
-      }
 
-      // Guided one-click installer shown when westfarthing.bar was installed standalone
-      Rectangle {
-        visible: !root.suiteInstalled
-        width: parent.width
-        height: installCol.implicitHeight + Style.space(20)
-        radius: Style.cornerRadius
-        color: Util.alpha(Commons.Color.popups.text, 0.05)
-        border.width: 1
-        border.color: Util.alpha(Commons.Color.accent, 0.35)
+        // Guided one-click installer shown when westfarthing.bar was installed standalone
+        Rectangle {
+          visible: !root.settingsOpen && !root.suiteInstalled
+          width: parent.width
+          height: installCol.implicitHeight + Style.space(20)
+          radius: Style.cornerRadius
+          color: Util.alpha(Commons.Color.popups.text, 0.05)
+          border.width: 1
+          border.color: Util.alpha(Commons.Color.accent, 0.35)
+
+          Column {
+            id: installCol
+            x: Style.space(10)
+            y: Style.space(10)
+            width: parent.width - Style.space(20)
+            spacing: Style.space(8)
+
+            Text {
+              width: parent.width
+              textFormat: Text.PlainText
+              text: translations.t("suite.title")
+              color: Commons.Color.popups.text
+              font.family: Style.font.family
+              font.pixelSize: Style.font.body
+              font.bold: true
+              wrapMode: Text.WordWrap
+            }
+
+            Text {
+              width: parent.width
+              textFormat: Text.PlainText
+              text: translations.t("suite.missing")
+              color: Util.alpha(Commons.Color.popups.text, 0.8)
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption || Math.max(11, Style.font.body - 2)
+              wrapMode: Text.WordWrap
+            }
+
+            Button {
+              bordered: true
+              selected: true
+              text: BarModel.plain(translations.t("suite.install"))
+              onClicked: root.installSuite()
+            }
+          }
+        }
 
         Column {
-          id: installCol
-          x: Style.space(10)
-          y: Style.space(10)
-          width: parent.width - Style.space(20)
-          spacing: Style.space(8)
-
+          visible: !root.settingsOpen && root.suiteInstalled && root.preferences.favorites.length > 0
+          width: parent.width
+          spacing: Style.space(2)
           Text {
-            width: parent.width
             textFormat: Text.PlainText
-            text: strings.t("suite.title")
+            text: translations.t("favorites.title")
             color: Commons.Color.popups.text
             font.family: Style.font.family
             font.pixelSize: Style.font.body
             font.bold: true
-            wrapMode: Text.WordWrap
           }
-
-          Text {
-            width: parent.width
-            textFormat: Text.PlainText
-            text: strings.t("suite.missing")
-            color: Util.alpha(Commons.Color.popups.text, 0.8)
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption || Math.max(11, Style.font.body - 2)
-            wrapMode: Text.WordWrap
+          Repeater {
+            model: BarModel.favoriteTools(root.preferences)
+            delegate: ToolRow {
+              required property var modelData
+              width: parent.width
+              tool: modelData
+              strings: translations
+              favorite: true
+              writable: root.canSaveSettings
+              onLaunch: root.launchTool(modelData)
+              onToggleFavorite: root.savePreferences(BarModel.toggleFavorite(root.preferences, modelData.id))
+            }
           }
+        }
 
-          Button {
-            bordered: true
-            selected: true
-            text: BarModel.plain(strings.t("suite.install"))
-            onClicked: root.installSuite()
+        // 6-category 2x3 studio pill selector
+        Grid {
+          id: categoryGrid
+          visible: !root.settingsOpen && root.suiteInstalled
+          width: parent.width
+          columns: 3
+          columnSpacing: Style.space(6)
+          rowSpacing: Style.space(6)
+
+          readonly property real cellWidth: Math.floor((width - columnSpacing * 2) / 3)
+
+          Repeater {
+            model: BarModel.categories()
+
+            delegate: Button {
+              required property var modelData
+              width: categoryGrid.cellWidth
+              bordered: true
+              selected: root.selectedCategory === modelData.id
+              text: BarModel.plain(translations.t(modelData.key))
+              onClicked: root.selectedCategory = modelData.id
+            }
+          }
+        }
+
+        Text {
+          visible: !root.settingsOpen && root.suiteInstalled && BarModel.visibleTools(root.selectedCategory, root.preferences).length === 0
+          width: parent.width
+          textFormat: Text.PlainText
+          text: translations.t("tools.empty")
+          wrapMode: Text.WordWrap
+          color: Commons.Color.popups.text
+          font.family: Style.font.family
+          font.pixelSize: Style.font.body
+        }
+
+        // Active category tools list
+        Column {
+          visible: !root.settingsOpen && root.suiteInstalled
+          width: parent.width
+          spacing: Style.space(2)
+
+          Repeater {
+            model: BarModel.visibleTools(root.selectedCategory, root.preferences)
+
+            delegate: ToolRow {
+              required property var modelData
+              width: parent.width
+              tool: modelData
+              strings: translations
+              favorite: root.preferences.favorites.indexOf(modelData.id) >= 0
+              writable: root.canSaveSettings
+              onLaunch: root.launchTool(modelData)
+              onToggleFavorite: root.savePreferences(BarModel.toggleFavorite(root.preferences, modelData.id))
+            }
           }
         }
       }
-
-      // 6-category 2x3 studio pill selector
-      Grid {
-        id: categoryGrid
-        visible: root.suiteInstalled
-        width: parent.width
-        columns: 3
-        columnSpacing: Style.space(6)
-        rowSpacing: Style.space(6)
-
-        readonly property real cellWidth: Math.floor((width - columnSpacing * 2) / 3)
-
-        Repeater {
-          model: BarModel.categories()
-
-          delegate: Button {
-            required property var modelData
-            width: categoryGrid.cellWidth
-            bordered: true
-            selected: root.selectedCategory === modelData.id
-            text: BarModel.plain(strings.t(modelData.key))
-            onClicked: root.selectedCategory = modelData.id
-          }
-        }
-      }
-
-      // Active category tools list
-      Column {
-        visible: root.suiteInstalled
-        width: parent.width
-        spacing: Style.space(2)
-
-        Repeater {
-          model: BarModel.toolsForCategory(root.selectedCategory)
-
-          delegate: PopupMenuRow {
-            required property var modelData
-            text: BarModel.plain(modelData.animal + " — " + strings.t(modelData.key))
-            onTriggered: root.launchTool(modelData)
-          }
-        }
-      }
-    }
+  }
   }
 }

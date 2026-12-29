@@ -113,9 +113,11 @@ private slots:
     // Shared shell text sinks pass through BarModel.plain(...).
     QVERIFY(qml.contains("tooltipText: root.barTooltip"));
     QVERIFY(qml.contains("return BarModel.plain(base)"));
-    QVERIFY(qml.contains("text: BarModel.plain(strings.t(\"suite.install\"))"));
-    QVERIFY(qml.contains(
-        "text: BarModel.plain(modelData.animal + \" — \" + strings.t(modelData.key))"));
+    QVERIFY(qml.contains("text: BarModel.plain(translations.t(\"suite.install\"))"));
+    QFile rowFile(dir + "/ToolRow.qml");
+    QVERIFY(rowFile.open(QIODevice::ReadOnly));
+    QVERIFY(rowFile.readAll().contains("BarModel.plain(root.tool.animal"));
+    QVERIFY(qml.contains("--settings-profiles"));
   }
 
   void barModelNeutralizesMarkupFormatsMinutesAndMatchesTranslations() {

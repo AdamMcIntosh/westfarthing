@@ -31,7 +31,7 @@ if [[ -d "$bar_source_dir" ]]; then
   bar_plugin_dir="$config_plugins_dir/westfarthing.bar"
   if [[ ! -e "$bar_plugin_dir" && ! -L "$bar_plugin_dir" ]]; then
     mkdir -p "$bar_plugin_dir/i18n"
-    for file in manifest.json BarModel.js BarWidget.qml i18n/en.json i18n/da.json i18n/ar.json; do
+    for file in manifest.json BarModel.js BarWidget.qml PluginSettings.qml ToolRow.qml i18n/en.json i18n/da.json i18n/ar.json; do
       if [[ -f "$bar_source_dir/$file" ]]; then
         install -m644 "$bar_source_dir/$file" "$bar_plugin_dir/$file"
       fi

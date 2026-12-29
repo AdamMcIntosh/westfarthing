@@ -25,6 +25,7 @@ ApplicationWindow {
     property string pendingTheme: ""
     property string pendingProfile: ""
     property string exportName: ""
+    property bool choosingWowFolder: false
     property bool allowClose: false
     property int pendingTabSync: -1
 
@@ -106,12 +107,13 @@ ApplicationWindow {
     }
 
     Connections { target: settingsImportPicker; function onSelected(urls) { if (urls.length > 0) desktopSettings.importProfile(urls[0]) } }
-    Connections { target: settingsExportPicker; function onSelected(urls) { if (urls.length > 0) desktopSettings.exportProfile(win.exportName, urls[0]) } }
+    Connections { target: settingsExportPicker; function onSelected(urls) { if (urls.length > 0) { if (win.choosingWowFolder) desktopSettings.wowFolder = urls[0]; else desktopSettings.exportProfile(win.exportName, urls[0]); } } }
     Connections {
         target: desktopSettings
         function onChanged() {
             if (!desktopSettings.busy && win.pendingTabSync >= 0)
                 win.syncActiveTab()
+            if (!desktopSettings.busy && desktopSettings.fileReviewReady && !fileConfirmation.visible) fileConfirmation.open()
             if (desktopSettings.review.length > 0 && !confirmation.visible)
                 confirmation.open()
         }
@@ -1082,6 +1084,29 @@ ApplicationWindow {
                                     }
                                 }
 
+                                Flow {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+                                    CheckBox { objectName: "bundleWallpapers"; text: qsTr("Wallpaper files"); checked: desktopSettings.bundleWallpapers; enabled: !desktopSettings.busy; onToggled: desktopSettings.bundleWallpapers = checked }
+                                    CheckBox { objectName: "bundleShortcuts"; text: qsTr("Launcher and keyboard shortcuts"); checked: desktopSettings.bundleShortcuts; enabled: !desktopSettings.busy; onToggled: desktopSettings.bundleShortcuts = checked }
+                                    CheckBox { objectName: "bundleWow"; text: qsTr("WoW settings and addons"); checked: desktopSettings.bundleWow; enabled: !desktopSettings.busy; onToggled: desktopSettings.bundleWow = checked }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    WfButton { compact: true; text: qsTr("Choose WoW folder…"); enabled: !desktopSettings.busy; onClicked: { win.choosingWowFolder = true; settingsExportPicker.openDirectory() } }
+                                    Label { Layout.fillWidth: true; text: desktopSettings.wowFolder.toString() || qsTr("Select _retail_, _classic_, or another version folder containing WTF and Interface."); textFormat: Text.PlainText; color: theme.foreground; wrapMode: Text.Wrap; elide: Text.ElideMiddle }
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: qsTr("Save includes the selected files. Close WoW first. Exported bundles may contain account names and addon data; share only with people you trust.")
+                                    textFormat: Text.PlainText; color: theme.foreground; wrapMode: Text.Wrap
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    WfButton { objectName: "restoreProfileFiles"; compact: true; text: qsTr("Restore bundled files…"); enabled: !desktopSettings.busy && profiles.currentIndex >= 0; onClicked: desktopSettings.previewProfileFiles(desktopSettings.profiles[profiles.currentIndex]) }
+                                    WfButton { objectName: "undoProfileFiles"; compact: true; text: qsTr("Undo file restore…"); enabled: !desktopSettings.busy && desktopSettings.canUndoFiles; onClicked: undoFiles.open() }
+                                }
+
                                 ListView {
                                     id: profiles
                                     Layout.fillWidth: true
@@ -1136,7 +1161,7 @@ ApplicationWindow {
 
                                     WfButton { compact: true; text: qsTr("Load profile"); onClicked: win.loadProfile(desktopSettings.profiles[profiles.currentIndex]) }
                                     WfButton { compact: true; text: qsTr("Duplicate…"); onClicked: { profileNaming.duplicate = true; profileNaming.source = desktopSettings.profiles[profiles.currentIndex]; profileNaming.open() } }
-                                    WfButton { compact: true; iconName: "save"; text: qsTr("Export…"); onClicked: { win.exportName = desktopSettings.profiles[profiles.currentIndex]; settingsExportPicker.openDirectory() } }
+                                    WfButton { compact: true; iconName: "save"; text: qsTr("Export…"); onClicked: { win.choosingWowFolder = false; win.exportName = desktopSettings.profiles[profiles.currentIndex]; settingsExportPicker.openDirectory() } }
                                     WfButton { compact: true; danger: true; iconName: "clear"; text: qsTr("Delete profile…"); onClicked: { deleteProfile.profileName = desktopSettings.profiles[profiles.currentIndex]; deleteProfile.open() } }
                                 }
                             }
@@ -1185,6 +1210,42 @@ ApplicationWindow {
                 }
             }
         }
+    }
+
+    WfDialog {
+        id: fileConfirmation
+        objectName: "fileRestoreConfirmation"
+        title: qsTr("Review bundled file restoration")
+        width: Math.min(760, win.width - 48)
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onOpened: { trustFiles.checked = false; standardButton(Dialog.Ok).enabled = false }
+        onAccepted: desktopSettings.restoreProfileFiles(trustFiles.checked)
+        onRejected: desktopSettings.clearFileReview()
+        contentItem: ColumnLayout {
+            LayoutMirroring.enabled: win.rightToLeft
+            LayoutMirroring.childrenInherit: true
+            ListView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(360, win.height * 0.42)
+                clip: true
+                model: desktopSettings.fileReview
+                ScrollBar.vertical: ScrollBar {}
+                delegate: Label { required property string modelData; width: ListView.view.width; text: modelData; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: theme.foreground; bottomPadding: 8 }
+            }
+            CheckBox {
+                id: trustFiles
+                objectName: "trustProfileFiles"
+                text: qsTr("I trust these shortcuts and addons, and WoW is closed.")
+                onToggled: fileConfirmation.standardButton(Dialog.Ok).enabled = checked
+            }
+        }
+    }
+    WfDialog {
+        id: undoFiles
+        title: qsTr("Undo the last bundled file restore?")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        contentItem: Label { text: qsTr("Close WoW first. Files changed since restoration will block undo. Previous files will be recovered from the backup."); textFormat: Text.PlainText; wrapMode: Text.Wrap; color: theme.foreground }
+        onAccepted: desktopSettings.undoProfileFiles()
     }
 
     WfDialog {

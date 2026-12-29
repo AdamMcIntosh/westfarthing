@@ -46,7 +46,7 @@ bash "$workspace/installed/setup-desktop"
 
 # Bar widget plugin is synced and rescanned when updated, without forcing bar placement.
 mkdir -p "$workspace/installed/plugins/westfarthing.bar/i18n"
-for f in manifest.json BarModel.js BarWidget.qml i18n/en.json i18n/da.json i18n/ar.json; do
+for f in manifest.json BarModel.js BarWidget.qml PluginSettings.qml ToolRow.qml i18n/en.json i18n/da.json i18n/ar.json; do
   printf 'test %s' "$f" > "$workspace/installed/plugins/westfarthing.bar/$f"
 done
 printf '#!/usr/bin/python3\n' > "$workspace/installed/plugins/westfarthing.bar/inhibit.py"

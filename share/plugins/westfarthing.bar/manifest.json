@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "westfarthing.bar",
   "name": "Westfarthing",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "author": "Adam McIntosh",
   "license": "MIT",
-  "description": "Owl keep-awake bar widget and quick-launcher for the 30-tool Westfarthing desktop suite. Right-click to toggle indefinite stay-awake, or open the popup for 30m, 1h, 2h, and ∞ timers via scoped D-Bus ScreenSaver inhibition (works standalone; zero idle timers or processes). Includes a one-click installer for the full 30-tool suite to launch 29 utilities across Clipboard, Files, Windows, Input, Displays, and System plus Magpie, with live themes, vertical bars, and EN/DA/AR RTL.",
+  "description": "Owl keep-awake controls and Westfarthing tool launcher with ordered favorites, tool visibility, configurable timer presets, default category, and right-click action. Settings survive plugin updates through Omarchy. Works standalone for Owl, with an optional suite installer, live themes, and English, Danish, and Arabic support. Opens Bowerbird saved profiles for portable wallpaper, shortcut, and WoW settings/addon bundles.",
   "kinds": [
     "bar-widget"
   ],

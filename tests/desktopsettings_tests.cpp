@@ -8,6 +8,7 @@
 #include <QQuickWindow>
 #include <QQuickItem>
 #include "desktopsettings.h"
+#include "profilebundle.h"
 #include "desktoppreservation.h"
 #include "launcherconfig.h"
 #include "portalfilepicker.h"
@@ -207,6 +208,47 @@ private slots:
         bad.remove("shellCommand"); bad["visibility"] = QJsonObject{{"../evil.desktop",true}}; QVERIFY(!DesktopSettings::validateProfile(bad).isEmpty());
         model.removeProfile("play"); QTRY_VERIFY(!model.busy()); QVERIFY(!model.profiles().contains("play"));
     }
+    void bundledProfileExportImportAndRestore() {
+        QTemporaryDir dir; const auto p = paths(dir.path()); auto state = settings(); QStringList writes; bool failBar = false;
+        put(p.stockThemes + "/original/colors.toml", DesktopSettings::paletteToml(palette())); put(p.current + "/theme.name", "original");
+        put(p.stockThemes + "/original/backgrounds/picture.png", "wallpaper bytes");
+        put(p.config + "/hypr/bindings.lua", "-- user shortcuts\n");
+        put(p.apps + "/westfarthing-custom-example.desktop", "[Desktop Entry]\nType=Application\nName=Example\nExec=/bin/true\n");
+        const auto wow = dir.path() + "/wow/_retail_";
+        put(wow + "/WTF/Config.wtf", "SET gxWindow 1\n"); put(wow + "/Interface/AddOns/Example/init.lua", "-- addon\n");
+        DesktopSettings model(p, runner(p, state, writes, failBar));
+        model.loadTheme("original"); QTRY_VERIFY(!model.busy()); model.refreshSettings(); QTRY_VERIFY(!model.busy());
+        model.setWowFolder(QUrl::fromLocalFile(wow)); model.setProperty("bundleWow", true);
+        model.saveProfile("portable"); QTRY_VERIFY(!model.busy()); QVERIFY2(model.profiles().contains("portable"), qPrintable(model.message()));
+        const auto saved = p.store + "/profiles/portable.json";
+        const auto checked = DesktopSettings::checkProfile(QUrl::fromLocalFile(saved));
+        QVERIFY2(checked["valid"].toBool(), qPrintable(checked["error"].toString()));
+        QCOMPARE(checked["profile"].toObject()["schema"].toInt(), 3);
+        QCOMPARE(checked["profile"].toObject()["assets"].toArray().size(), 5);
+        const auto exports = dir.path() + "/exports"; QDir().mkpath(exports);
+        model.exportProfile("portable", QUrl::fromLocalFile(exports)); QTRY_VERIFY(!model.busy());
+        const auto folders = QDir(exports).entryList(QDir::Dirs | QDir::NoDotAndDotDot); QCOMPARE(folders.size(), 1);
+        const auto exported = exports + '/' + folders[0] + "/profile.json";
+        QVERIFY(DesktopSettings::checkProfile(QUrl::fromLocalFile(exported))["valid"].toBool());
+        model.duplicateProfile("portable", "second"); QTRY_VERIFY(!model.busy()); QVERIFY(model.profiles().contains("second"));
+        model.removeProfile("portable"); QTRY_VERIFY(!model.busy()); QVERIFY(!QFileInfo::exists(ProfileBundle::filesPath(saved)));
+        model.importProfile(QUrl::fromLocalFile(exported)); QTRY_VERIFY(!model.busy()); QVERIFY(model.profiles().contains("portable"));
+        put(wow + "/WTF/Config.wtf", "old"); QFile::remove(wow + "/Interface/AddOns/Example/init.lua");
+        model.previewProfileFiles("portable"); QTRY_VERIFY(!model.busy()); QVERIFY2(model.fileReviewReady(), qPrintable(model.message()));
+        model.restoreProfileFiles(false); QVERIFY(!model.busy()); QVERIFY(!model.canUndoFiles());
+        model.restoreProfileFiles(true); QTRY_VERIFY(!model.busy()); QVERIFY2(model.canUndoFiles(), qPrintable(model.message()));
+        QFile config(wow + "/WTF/Config.wtf"); QVERIFY(config.open(QIODevice::ReadOnly)); QCOMPARE(config.readAll(), QByteArray("SET gxWindow 1\n")); config.close();
+        model.undoProfileFiles(); QTRY_VERIFY(!model.busy()); QVERIFY2(!model.canUndoFiles(), qPrintable(model.message()));
+        QVERIFY(config.open(QIODevice::ReadOnly)); QCOMPARE(config.readAll(), QByteArray("old")); config.close();
+        QFile::remove(p.stockThemes + "/original/colors.toml");
+        model.loadProfile("portable"); QTRY_VERIFY(!model.busy());
+        QVERIFY2(model.themeName().startsWith("bowerbird-profile-"), qPrintable(model.message()));
+        model.previewProfileFiles("portable"); QTRY_VERIFY(!model.busy());
+        QVERIFY2(model.fileReviewReady(), qPrintable(model.message()));
+        QVERIFY(model.fileReview().join('\n').contains("/backgrounds/" + model.themeName() + "/"));
+        QVERIFY(writes.isEmpty());
+    }
+
     void windowLoadsAndEditsWithoutApplying() {
         QTemporaryDir dir; const auto p = paths(dir.path()); auto state = settings(); QStringList writes; bool failBar = false;
         put(p.stockThemes + "/original/colors.toml", DesktopSettings::paletteToml(palette())); put(p.current + "/theme.name", "original");
@@ -245,6 +287,22 @@ private slots:
         QTest::keyClick(window, Qt::Key_4, Qt::ControlModifier); QTRY_VERIFY(!model.busy());
         QTest::keyClick(window, Qt::Key_5, Qt::ControlModifier); QTRY_VERIFY(!model.busy());
         QVERIFY(!model.dirty());
+
+        // Bundled files have a separate real dialog and explicit trust consent.
+        put(p.config + "/hypr/bindings.lua", "-- saved shortcut\n");
+        model.saveProfile("ui-bundle"); QTRY_VERIFY(!model.busy());
+        put(p.config + "/hypr/bindings.lua", "-- old shortcut\n");
+        model.previewProfileFiles("ui-bundle"); QTRY_VERIFY(!model.busy());
+        auto *fileDialog = window->findChild<QObject *>("fileRestoreConfirmation"); QVERIFY(fileDialog);
+        QTRY_VERIFY(fileDialog->property("visible").toBool());
+        auto *trust = item(window->contentItem(), "trustProfileFiles"); QVERIFY(trust);
+        QVERIFY(!trust->property("checked").toBool());
+        QTest::qWait(150); window->grabWindow().save("/tmp/westfarthing-bundled-restore-test.png");
+        click(trust); QVERIFY(trust->property("checked").toBool());
+        QVERIFY(QMetaObject::invokeMethod(fileDialog, "accept")); QTRY_VERIFY(!model.busy());
+        QTRY_VERIFY(!fileDialog->property("visible").toBool()); QVERIFY(model.canUndoFiles());
+        model.undoProfileFiles(); QTRY_VERIFY(!model.busy()); QVERIFY(!model.canUndoFiles());
+        QVERIFY(writes.isEmpty());
 
         // Case-only HEX input, invalid/no-op setting updates, and same-value launcher toggles stay clean.
         model.setColor("accent", "  #123456  ");
@@ -373,6 +431,7 @@ private slots:
         QVERIFY(model.isPackageProtected("nautilus"));
         QVERIFY(model.isFilesShortcutProtected());
 
+        model.setProperty("bundleWallpapers", false); model.setProperty("bundleShortcuts", false); // Exercise legacy schema 2 explicitly.
         model.saveProfile("keep-nautilus"); QTRY_VERIFY(!model.busy());
         const auto profilePath = p.store + "/profiles/keep-nautilus.json";
         const auto checked = DesktopSettings::checkProfile(QUrl::fromLocalFile(profilePath));

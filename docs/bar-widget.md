@@ -53,3 +53,18 @@ not need to run `westfarthing --tray` alongside it (or you can leave the legacy
 - **Live theme, language, and RTL:** Follows Omarchy's active theme, bar
   position, motion settings (`Style.duration`), and live language switches
   (English, Danish, and mirrored Arabic RTL).
+
+## Saved profiles and preferences
+
+The popup now includes **Bowerbird — Saved profiles**, opening the full app's
+Profiles page with `westfarthing --settings --settings-profiles`. The updated app
+can save/export wallpapers, user launchers and Hyprland bindings, and both WoW
+`WTF` and `Interface` folders. Restore preview, backups, and undo live in Bowerbird;
+see [Desktop Settings](desktop-settings.md#portable-files-schema-3).
+
+Stars pin tools above the categories. **Plugin settings** reorders favorites,
+controls tool visibility/default category/right-click action, and changes Owl
+presets. Preferences live in Omarchy's shell.json entry and survive plugin-file
+updates. The suite's bundled plugin now includes the same settings components
+as the standalone plugin. Existing installed plugins are still preserved by
+`setup-desktop`; update those explicitly through their normal update flow.

@@ -8,6 +8,13 @@
 
 class DesktopSettings : public QObject {
     Q_OBJECT
+    Q_PROPERTY(bool bundleWallpapers MEMBER m_bundleWallpapers NOTIFY changed)
+    Q_PROPERTY(bool bundleShortcuts MEMBER m_bundleShortcuts NOTIFY changed)
+    Q_PROPERTY(bool bundleWow MEMBER m_bundleWow NOTIFY changed)
+    Q_PROPERTY(QUrl wowFolder READ wowFolder WRITE setWowFolder NOTIFY changed)
+    Q_PROPERTY(QStringList fileReview READ fileReview NOTIFY changed)
+    Q_PROPERTY(bool canUndoFiles READ canUndoFiles NOTIFY changed)
+    Q_PROPERTY(bool fileReviewReady READ fileReviewReady NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QStringList themes READ themes NOTIFY changed)
@@ -61,6 +68,15 @@ public:
     bool hasPreservationReport() const;
     bool hasPreservationAttention() const;
     Q_INVOKABLE void reload();
+    QUrl wowFolder() const { return m_wowFolder; }
+    void setWowFolder(const QUrl &folder);
+    QStringList fileReview() const { return m_fileReview; }
+    bool canUndoFiles() const;
+    bool fileReviewReady() const { return !m_filePlan.isEmpty(); }
+    Q_INVOKABLE void previewProfileFiles(const QString &name);
+    Q_INVOKABLE void restoreProfileFiles(bool trusted);
+    Q_INVOKABLE void undoProfileFiles();
+    Q_INVOKABLE void clearFileReview();
     Q_INVOKABLE void refreshProfiles();
     Q_INVOKABLE void saveProfile(const QString &name);
     Q_INVOKABLE void loadProfile(const QString &name);
@@ -112,6 +128,11 @@ private:
     bool launchTerminal(const QStringList &command);
     void updateRoleProtectionTarget(const QString &role, const QString &appId);
     QString palettePath(const QString &slug) const;
+    bool m_bundleWallpapers = true, m_bundleShortcuts = true, m_bundleWow = false;
+    QUrl m_wowFolder;
+    QString m_loadedProfileName, m_loadedProfileTheme;
+    QJsonObject m_filePlan;
+    QStringList m_fileReview;
     Paths m_paths;
     Runner m_run;
     bool m_useDetachedTerminal = true;
