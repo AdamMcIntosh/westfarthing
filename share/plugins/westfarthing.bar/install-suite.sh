@@ -132,7 +132,7 @@ else
   echo "The prebuilt 'westfarthing' package is not yet in your configured pacman"
   echo "repositories. This installer will:"
   echo "  1. Ensure required Arch build & Qt 6 packages are installed."
-  echo "  2. Fetch and check out pinned commit b1bf4b232bba in detached mode."
+  echo "  2. Fetch and check out pinned commit 2a0526e6595c in detached mode."
   echo "  3. Build and install the 30 utilities, app launchers, and vector icons"
   echo "     under ~/.local (without modifying shell plugins or your dock)."
   echo
@@ -163,8 +163,8 @@ else
   if ! (
     git init -q "$src_dir" &&
     git -C "$src_dir" remote add origin "$WESTFARTHING_REPO" &&
-    git -C "$src_dir" fetch --depth 1 origin b1bf4b232bbaa6b99a12dfdb9a1a8501cbb98c50 &&
-    git -C "$src_dir" checkout --detach b1bf4b232bbaa6b99a12dfdb9a1a8501cbb98c50 &&
+    git -C "$src_dir" fetch --depth 1 origin 2a0526e6595cde2cf919173525f61355dc5bf923 &&
+    git -C "$src_dir" checkout --detach 2a0526e6595cde2cf919173525f61355dc5bf923 &&
     cmake -S "$src_dir" -B "$build_dir" -DCMAKE_BUILD_TYPE=Release -DWESTFARTHING_RUN_DESKTOP_SETUP=OFF &&
     cmake --build "$build_dir" --target westfarthing -j "$(nproc)" &&
     cmake --install "$build_dir" --prefix "$HOME/.local"
